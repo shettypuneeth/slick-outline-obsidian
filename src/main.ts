@@ -20,6 +20,9 @@ export default class SlickOutlinePlugin extends Plugin {
   private readonly autoShownLeaves = new WeakSet<WorkspaceLeaf>();
   private dismissedLeaves = new WeakSet<WorkspaceLeaf>();
 
+  // Views whose automatic overlay failed are not retried on every workspace event.
+  private readonly failedViews = new WeakSet<MarkdownView>();
+
   // Shared adapters provide source positions for Live Preview and Reading View.
   private bridge!: EditorBridge;
   private readingHeadings!: ReadingHeadings;
@@ -60,17 +63,16 @@ export default class SlickOutlinePlugin extends Plugin {
         const isSupportedMode = view.getMode() === 'preview' ||
           view.contentEl.querySelector('.markdown-source-view.is-live-preview') !== null;
 
-        // An existing overlay can still be disabled after switching to an unsupported mode.
-        if (!existingPane && !isSupportedMode) return false;
+        // An existing overlay can still be disabled after switching to an unsupported mode, unless
+        // automatic outlines would immediately recreate it.
+        if (!isSupportedMode && (!existingPane || this.settings.showAutomatically)) return false;
 
         // Obsidian also calls this to check command availability; only execution may toggle a pane.
         if (!checking) {
           if (existingPane) {
             existingPane.destroy();
             this.panes.delete(view.leaf);
-
-            // A hidden Source Mode overlay is recreated rather than dismissed, so it returns in Live Preview.
-            if (this.settings.showAutomatically && isSupportedMode) this.dismissedLeaves.add(view.leaf);
+            if (this.settings.showAutomatically) this.dismissedLeaves.add(view.leaf);
           } else {
             this.dismissedLeaves.delete(view.leaf);
             this.autoShownLeaves.delete(view.leaf);
@@ -125,7 +127,6 @@ export default class SlickOutlinePlugin extends Plugin {
 
   /** Adds or removes automatic outlines; turning them on again restores panes dismissed through the command. */
   setShowAutomatically(showAutomatically: boolean): Promise<void> {
-    if (showAutomatically) this.dismissedLeaves = new WeakSet();
     return this.writeSettings({ showAutomatically });
   }
 
@@ -167,19 +168,25 @@ export default class SlickOutlinePlugin extends Plugin {
       }
     }
 
-    if (!this.settings.showAutomatically) return;
+    // Dismissals only apply while automatic outlines are on; clearing them here also covers a reset.
+    if (!this.settings.showAutomatically) {
+      this.dismissedLeaves = new WeakSet();
+      return;
+    }
     for (const leaf of liveLeaves) {
+      const view = leaf.view;
 
-      // Deferred tabs have no MarkdownView until opened.
-      if (this.panes.has(leaf) || this.dismissedLeaves.has(leaf) ||
-        !(leaf.view instanceof MarkdownView) || !leaf.view.file) continue;
+      // Deferred tabs have no MarkdownView until opened, and background tabs wait until they are shown.
+      if (this.panes.has(leaf) || this.dismissedLeaves.has(leaf) || !(view instanceof MarkdownView) ||
+        !view.file || this.failedViews.has(view) || !view.containerEl.isShown()) continue;
       try {
         this.panes.set(leaf, new SlickOutlineView(
-          leaf.view, this.bridge, this.readingHeadings, () => this.settings,
+          view, this.bridge, this.readingHeadings, () => this.settings,
           (position) => this.savePosition(position),
         ));
         this.autoShownLeaves.add(leaf);
       } catch (error) {
+        this.failedViews.add(view);
         console.error('SlickOutline could not show the outline automatically.', error);
       }
     }

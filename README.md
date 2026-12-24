@@ -51,9 +51,11 @@ enabled but collapses it.
 ### Show automatically
 
 Turn on **Settings -> SlickOutline -> Show outline automatically** to add the
-outline to every Markdown pane. Running the command on a pane still removes it
-from that pane, and it stays off when you open another note there until you run
-the command again. Turning the setting off removes only the outlines it added.
+outline to every Markdown pane. Background tabs get the outline when you switch
+to them. Running the command on a pane still removes it from that pane, and it
+stays off when you open another note there until you run the command again. In
+Source Mode the command is unavailable while this setting is on. Turning the
+setting off removes only the outlines it added.
 
 ### Placement
 
